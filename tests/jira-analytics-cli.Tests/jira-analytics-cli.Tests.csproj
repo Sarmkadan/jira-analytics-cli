@@ -24,6 +24,8 @@
     </PackageReference>
     <PackageReference Include="FluentAssertions" Version="7.0.0" />
     <PackageReference Include="Moq" Version="4.20.72" />
+    <PackageReference Include="SkiaSharp" Version="2.88.8" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.8" />
     <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
@@ -114,6 +116,14 @@
     <Compile Include="Models\DebuggerDisplayTests.cs" />
     <Compile Include="CapturingLogger.cs" />
     <Compile Include="Services\AnalyticsServiceVerboseLoggingTests.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- ExportService burndown format handling -->
+    <Compile Include="..\..\Services\IExportService.cs" />
+    <Compile Include="..\..\Services\IMarkdownReportService.cs" />
+    <Compile Include="..\..\Services\ExportService.cs" />
+    <Compile Include="Services\ExportServiceTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

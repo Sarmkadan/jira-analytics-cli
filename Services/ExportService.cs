@@ -52,7 +52,7 @@ public class ExportService : IExportService
         {
             var analysis = await this._analyticsService.AnalyzeSprints(projectKey, 5);
 
-            await (format.ToLower() switch
+            await (format.ToLowerInvariant() switch
             {
                 PngFormat or JpgFormat => this.ExportAsImage(analysis, format, outputPath),
                 SvgFormat => this.ExportAsImageSvg(analysis, outputPath),
@@ -117,7 +117,7 @@ public class ExportService : IExportService
 
             var burndownData = await this._jiraService.GetBurndownDataAsync(sprintId);
 
-            var fmt = format.ToLower();
+            var fmt = format.ToLowerInvariant();
             if (fmt is PngFormat or JpgFormat)
             {
                 await this.DrawBurndownChart(sprint, burndownData, format, outputPath);
@@ -129,6 +129,10 @@ public class ExportService : IExportService
             else if (fmt == JsonFormat)
             {
                 await this.ExportAsJson(burndownData, outputPath);
+            }
+            else
+            {
+                throw new NotSupportedException($"Format {format} is not supported for burndown charts. Supported formats: {PngFormat}, {JpgFormat}, {SvgFormat}, {JsonFormat}");
             }
 
             this._logger.LogInformation("Burndown chart exported to {OutputPath}", outputPath);
@@ -268,7 +272,7 @@ public class ExportService : IExportService
             }
 
             // Save image
-            var format_enum = format.ToLower() == PngFormat ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg;
+            var format_enum = format.ToLowerInvariant() == PngFormat ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg;
             using (var image = surface.Snapshot())
             using (var data = image.Encode(format_enum, 80))
             {
@@ -322,7 +326,7 @@ public class ExportService : IExportService
             this.DrawActualBurndown(canvas, burndowns, padding, width, height);
 
             // Save
-            var format_enum = format.ToLower() == PngFormat ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg;
+            var format_enum = format.ToLowerInvariant() == PngFormat ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg;
             using (var image = surface.Snapshot())
             using (var data = image.Encode(format_enum, 80))
             {
