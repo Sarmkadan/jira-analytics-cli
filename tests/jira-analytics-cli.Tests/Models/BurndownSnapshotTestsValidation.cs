@@ -122,14 +122,14 @@ public class BurndownSnapshotTestsValidation
     }
 
     [Fact]
-    public void Validate_WithZeroTotalStoryPoints_ReturnsError()
+    public void Validate_WithZeroTotalStoryPoints_ReturnsNoError()
     {
-        // Arrange
+        // Arrange - a sprint whose issues carry no estimates has zero total points
         var snapshot = new BurndownSnapshot
         {
             Timestamp = DateTime.UtcNow,
             SprintId = 1,
-            TotalStoryPoints = 0, // Zero value
+            TotalStoryPoints = 0,
             CompletedStoryPoints = 0,
             RemainingStoryPoints = 0,
             TotalIssueCount = 20,
@@ -143,9 +143,34 @@ public class BurndownSnapshotTestsValidation
         var isValid = BurndownSnapshotValidation.IsValid(snapshot);
 
         // Assert
+        Assert.True(isValid);
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void Validate_WithNegativeTotalStoryPoints_ReturnsError()
+    {
+        // Arrange
+        var snapshot = new BurndownSnapshot
+        {
+            Timestamp = DateTime.UtcNow,
+            SprintId = 1,
+            TotalStoryPoints = -1,
+            CompletedStoryPoints = 0,
+            RemainingStoryPoints = -1,
+            TotalIssueCount = 20,
+            CompletedIssueCount = 10,
+            RemainingIssueCount = 10,
+            ScopeChanges = 0
+        };
+
+        // Act
+        var errors = BurndownSnapshotValidation.Validate(snapshot);
+        var isValid = BurndownSnapshotValidation.IsValid(snapshot);
+
+        // Assert
         Assert.False(isValid);
-        Assert.NotEmpty(errors);
-        Assert.Contains(errors, e => e.Contains("Total story points must be a positive integer"));
+        Assert.Contains(errors, e => e.Contains("Total story points cannot be negative"));
     }
 
     [Fact]
@@ -347,10 +372,9 @@ public class BurndownSnapshotTestsValidation
 
         // Assert
         Assert.NotEmpty(errors);
-        // Should have 5 errors: Sprint ID, Total story points, story points consistency, issue count consistency, completed exceeds total
-        Assert.Equal(5, errors.Count);
+        // Should have 4 errors: Sprint ID, story points consistency, issue count consistency, completed exceeds total
+        Assert.Equal(4, errors.Count);
         Assert.Contains(errors, e => e.Contains("Sprint ID must be a positive integer"));
-        Assert.Contains(errors, e => e.Contains("Total story points must be a positive integer"));
         Assert.Contains(errors, e => e.Contains("Completed story points plus remaining story points"));
         Assert.Contains(errors, e => e.Contains("Completed issue count plus remaining issue count"));
         Assert.Contains(errors, e => e.Contains("Completed story points cannot exceed total story points"));

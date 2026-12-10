@@ -239,4 +239,27 @@ public class JiraIssueTests
         act.Should().NotThrow();
         act().Should().Contain("created");
     }
+
+    [Theory]
+    [InlineData("Done")]
+    [InlineData("Closed")]
+    [InlineData("Resolved")]
+    [InlineData("resolved")]
+    public void IsCompleted_WhenStatusIsFinished_ReturnsTrue(string status)
+    {
+        var issue = BuildIssue(status: status);
+
+        issue.IsCompleted().Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("To Do")]
+    [InlineData("In Progress")]
+    [InlineData("In Review")]
+    public void IsCompleted_WhenStatusIsOpen_ReturnsFalse(string status)
+    {
+        var issue = BuildIssue(status: status);
+
+        issue.IsCompleted().Should().BeFalse();
+    }
 }

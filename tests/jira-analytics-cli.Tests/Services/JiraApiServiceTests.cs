@@ -316,6 +316,55 @@ public class JiraApiServiceTests
     }
 
     // -------------------------------------------------------------------------
+    // Burndown snapshot derivation
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetBurndownDataAsync_Reports_Zero_Points_When_Sprint_Has_No_Estimates()
+    {
+        const string body = """
+        {"issues":[
+          {"key":"P-1","id":"1","fields":{"summary":"a","status":{"name":"Done"},"customfield_10016":null}},
+          {"key":"P-2","id":"2","fields":{"summary":"b","status":{"name":"To Do"},"customfield_10016":null}}
+        ]}
+        """;
+        var sut = CreateService(new FakeHttpMessageHandler(HttpStatusCode.OK, body));
+
+        var result = await sut.GetBurndownDataAsync(1);
+
+        var snapshot = result.Should().ContainSingle().Subject;
+        snapshot.TotalStoryPoints.Should().Be(0);
+        snapshot.CompletedStoryPoints.Should().Be(0);
+        snapshot.RemainingStoryPoints.Should().Be(0);
+        snapshot.TotalIssueCount.Should().Be(2);
+        snapshot.CompletedIssueCount.Should().Be(1);
+        snapshot.RemainingIssueCount.Should().Be(1);
+        var validate = () => snapshot.Validate();
+        validate.Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task GetBurndownDataAsync_Counts_Resolved_Issues_As_Completed()
+    {
+        const string body = """
+        {"issues":[
+          {"key":"P-1","id":"1","fields":{"summary":"a","status":{"name":"Resolved"},"customfield_10016":"3"}},
+          {"key":"P-2","id":"2","fields":{"summary":"b","status":{"name":"To Do"},"customfield_10016":"2"}}
+        ]}
+        """;
+        var sut = CreateService(new FakeHttpMessageHandler(HttpStatusCode.OK, body));
+
+        var result = await sut.GetBurndownDataAsync(1);
+
+        var snapshot = result.Should().ContainSingle().Subject;
+        snapshot.TotalStoryPoints.Should().Be(5);
+        snapshot.CompletedStoryPoints.Should().Be(3);
+        snapshot.RemainingStoryPoints.Should().Be(2);
+        snapshot.CompletedIssueCount.Should().Be(1);
+        snapshot.RemainingIssueCount.Should().Be(1);
+    }
+
+    // -------------------------------------------------------------------------
     // Authentication header format validation
     // -------------------------------------------------------------------------
 

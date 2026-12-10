@@ -168,9 +168,9 @@ public class BurndownSnapshot
             throw new ArgumentException("Completed story points cannot be negative");
         }
 
-        if (this.TotalStoryPoints <= 0)
+        if (this.TotalStoryPoints < 0)
         {
-            throw new ArgumentException("Total story points must be positive");
+            throw new ArgumentException("Total story points cannot be negative");
         }
 
         if (this.CompletedStoryPoints > this.TotalStoryPoints)

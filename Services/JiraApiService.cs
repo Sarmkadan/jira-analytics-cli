@@ -339,7 +339,7 @@ public class JiraApiService : IJiraApiService
             // derive a snapshot from the sprint's current issue state.
             var issues = await this.GetSprintIssuesAsync(sprintId, cancellationToken);
 
-            var completedIssues = issues.Where(i => i.Status is "Done" or "Closed").ToList();
+            var completedIssues = issues.Where(i => i.IsCompleted()).ToList();
             var remainingIssues = issues.Except(completedIssues).ToList();
 
             var totalPoints = issues.Sum(i => i.StoryPoints ?? 0);
@@ -349,9 +349,9 @@ public class JiraApiService : IJiraApiService
             {
                 Timestamp = DateTime.UtcNow,
                 SprintId = sprintId,
-                TotalStoryPoints = Math.Max(totalPoints, 1),
+                TotalStoryPoints = totalPoints,
                 CompletedStoryPoints = completedPoints,
-                RemainingStoryPoints = Math.Max(totalPoints, 1) - completedPoints,
+                RemainingStoryPoints = totalPoints - completedPoints,
                 TotalIssueCount = issues.Count,
                 CompletedIssueCount = completedIssues.Count,
                 RemainingIssueCount = remainingIssues.Count,

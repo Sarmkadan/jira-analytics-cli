@@ -82,9 +82,9 @@ public static class BurndownSnapshotValidation
             errors.Add("Completed story points cannot be negative");
         }
 
-        if (value.TotalStoryPoints <= 0)
+        if (value.TotalStoryPoints < 0)
         {
-            errors.Add("Total story points must be a positive integer");
+            errors.Add("Total story points cannot be negative");
         }
         else if (value.TotalStoryPoints > 1000000)
         {

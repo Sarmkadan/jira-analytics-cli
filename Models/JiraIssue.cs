@@ -15,6 +15,13 @@ namespace JiraAnalyticsCli.Models;
 [DebuggerDisplay("{ToString(),nq}")]
 public class JiraIssue
 {
+    private static readonly HashSet<string> CompletedStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Done",
+        "Closed",
+        "Resolved"
+    };
+
     [Required]
     [JsonPropertyName("key")]
     public string Key { get; set; } = string.Empty;
@@ -108,6 +115,15 @@ public class JiraIssue
     public bool IsInProgress()
     {
         return this.Status is "In Progress" or "In Review" or "Testing";
+    }
+
+    /// <summary>
+    /// Determines whether the issue counts as finished for burndown purposes.
+    /// </summary>
+    /// <returns><see langword="true"/> when <see cref="Status"/> is "Done", "Closed" or "Resolved" (case-insensitive); otherwise <see langword="false"/>.</returns>
+    public bool IsCompleted()
+    {
+        return CompletedStatuses.Contains(this.Status);
     }
 
     public void Validate()
