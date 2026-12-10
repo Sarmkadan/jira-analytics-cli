@@ -65,7 +65,7 @@ public class JiraApiService : IJiraApiService
         // Fix: Add input validation for projectKey
         ArgumentNullException.ThrowIfNullOrWhiteSpace(projectKey, nameof(projectKey));
         return await this.GetAndParseAsync(
-            $"{ApiV3Base}{ProjectsRoute}/{projectKey}",
+            $"{ApiV3Base}{ProjectsRoute}/{Uri.EscapeDataString(projectKey)}",
             root =>
             {
                 var createdStr = GetString(root, CreatedField);
@@ -98,7 +98,7 @@ public class JiraApiService : IJiraApiService
         ArgumentNullException.ThrowIfNullOrWhiteSpace(projectKey, nameof(projectKey));
         var sprints = new List<Sprint>();
         return await this.GetAndParseAsync(
-            $"{ApiV3Base}{ProjectsRoute}/{projectKey}{SprintsRoute}",
+            $"{ApiV3Base}{ProjectsRoute}/{Uri.EscapeDataString(projectKey)}{SprintsRoute}",
             root =>
             {
                 if (root.TryGetProperty("values", out var sprintArray) && sprintArray.ValueKind == JsonValueKind.Array)
@@ -188,7 +188,7 @@ public class JiraApiService : IJiraApiService
     {
         // Fix: Add input validation for projectKey
         ArgumentNullException.ThrowIfNullOrWhiteSpace(projectKey, nameof(projectKey));
-        var jql = $"project = {projectKey} {OrderByCreatedDescending}";
+        var jql = $"project = {JqlHelper.QuoteStringLiteral(projectKey)} {OrderByCreatedDescending}";
         var allIssues = new List<JiraIssue>();
         int startAt = 0;
         const int pageSize = 100;
@@ -664,7 +664,7 @@ public class JiraApiService : IJiraApiService
 
         this._logger.LogInformation("Streaming issues for project {ProjectKey} (pageSize={PageSize})", projectKey, pageSize);
 
-        var jql = $"project = {projectKey} {OrderByCreatedDescending}";
+        var jql = $"project = {JqlHelper.QuoteStringLiteral(projectKey)} {OrderByCreatedDescending}";
         await foreach (var issue in this.StreamIssuesByJqlAsync(jql, pageSize, cancellationToken))
         {
             yield return issue;

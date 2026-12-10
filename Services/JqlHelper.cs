@@ -144,6 +144,20 @@ public static class JqlHelper
     }
 
     /// <summary>
+    /// Wraps an arbitrary value as a double-quoted JQL string literal so it cannot
+    /// terminate the literal or add clauses to the surrounding query.
+    /// </summary>
+    /// <param name="value">The raw value. Any content is accepted; no format validation is applied.</param>
+    /// <returns>The value enclosed in double quotes, with backslashes and double quotes escaped.</returns>
+    /// <exception cref="ArgumentNullException">Thrown if value is null.</exception>
+    public static string QuoteStringLiteral(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
+
+        return $"\"{value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
+    }
+
+    /// <summary>
     /// Validates and clamps a maxResults parameter to prevent excessive data retrieval.
     /// </summary>
     /// <param name="maxResults">The requested max results.</param>

@@ -597,7 +597,7 @@ public class JiraApiServiceTests
 
         count.Should().Be(total);
         jqls.Should().HaveCount(3);
-        jqls.Should().OnlyContain(jql => jql.StartsWith("project = PROJ", StringComparison.Ordinal));
+        jqls.Should().OnlyContain(jql => jql.StartsWith("project = \"PROJ\"", StringComparison.Ordinal));
     }
 
     /// <summary>Builds a JSON search response page with issues numbered startAt+1 .. startAt+count.</summary>
@@ -626,6 +626,82 @@ public class JiraApiServiceTests
         var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
         var value = query[paramName];
         return int.TryParse(value, out var result) ? result : 0;
+    }
+
+    // -------------------------------------------------------------------------
+    // Project key injection tests
+    // -------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("X OR project is not EMPTY", "\"X OR project is not EMPTY\"")]
+    [InlineData("AND", "\"AND\"")]
+    [InlineData("PROJ\"OR 1=1", "\"PROJ\\\"OR 1=1\"")]
+    [InlineData("PROJ\\", "\"PROJ\\\\\"")]
+    public async Task GetProjectIssuesAsync_Quotes_Project_Key_In_Jql(string projectKey, string expectedLiteral)
+    {
+        string? jql = null;
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            jql = System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query)["jql"];
+            return BuildSearchPage(0, 0, 0);
+        });
+        var sut = CreateService(handler);
+
+        await sut.GetProjectIssuesAsync(projectKey);
+
+        jql.Should().Be($"project = {expectedLiteral} ORDER BY created DESC");
+    }
+
+    [Theory]
+    [InlineData("X OR project is not EMPTY", "\"X OR project is not EMPTY\"")]
+    [InlineData("PROJ\"OR 1=1", "\"PROJ\\\"OR 1=1\"")]
+    public async Task StreamProjectIssuesAsync_Quotes_Project_Key_In_Jql(string projectKey, string expectedLiteral)
+    {
+        string? jql = null;
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            jql = System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query)["jql"];
+            return BuildSearchPage(0, 0, 0);
+        });
+        var sut = CreateService(handler);
+
+        await foreach (var _ in sut.StreamProjectIssuesAsync(projectKey)) { }
+
+        jql.Should().Be($"project = {expectedLiteral} ORDER BY created DESC");
+    }
+
+    [Fact]
+    public async Task GetProjectAsync_Escapes_Project_Key_In_Path()
+    {
+        string? requested = null;
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            requested = req.RequestUri!.AbsoluteUri;
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        var sut = CreateService(handler);
+
+        var result = await sut.GetProjectAsync("A/B?x");
+
+        result.Should().BeNull();
+        requested.Should().Contain("/rest/api/3/projects/A%2FB%3Fx");
+    }
+
+    [Fact]
+    public async Task GetProjectSprintsAsync_Escapes_Project_Key_In_Path()
+    {
+        string? requested = null;
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            requested = req.RequestUri!.AbsoluteUri;
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        var sut = CreateService(handler);
+
+        var result = await sut.GetProjectSprintsAsync("A/B?x");
+
+        result.Should().BeEmpty();
+        requested.Should().Contain("/rest/api/3/projects/A%2FB%3Fx/sprints");
     }
 }
 
