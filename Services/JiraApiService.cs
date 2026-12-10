@@ -443,7 +443,7 @@ public class JiraApiService : IJiraApiService
         try
         {
             logStart?.Invoke();
-            var response = await this._httpClient.GetAsync(requestUri, cancellationToken);
+            using var response = await this._httpClient.GetAsync(requestUri, cancellationToken);
 
             if (!response.IsSuccessStatusCode)
             {

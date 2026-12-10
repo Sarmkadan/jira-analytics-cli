@@ -124,6 +124,111 @@ public class JiraClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetAllPaginatedAsync_ServerCapsPageBelowPageSize_ReadsToTotal()
+    {
+        // Arrange: client asks for 100 per page, server caps every page at 50 and reports total=120
+        var endpoint = "/rest/api/3/search";
+        const int requestedPageSize = 100;
+        const int serverPageSize = 50;
+        const int total = 120;
+
+        foreach (var startAt in new[] { 0, 50, 100 })
+        {
+            var remaining = Math.Min(serverPageSize, total - startAt);
+            var items = Enumerable.Range(startAt + 1, remaining)
+                .Select(i => new { id = i.ToString(), key = $"TEST-{i}" })
+                .ToArray();
+
+            this._wireMock.Given(Request.Create()
+                    .WithPath("/rest/api/3/search*")
+                    .WithParam("startAt", startAt.ToString())
+                    .WithParam("maxResults", requestedPageSize.ToString())
+                    .UsingGet())
+                .RespondWith(Response.Create()
+                    .WithStatusCode(200)
+                    .WithHeader("Content-Type", "application/json")
+                    .WithBody(JsonSerializer.Serialize(new { values = items, total })));
+        }
+
+        var client = this.CreateClient();
+
+        // Act
+        var results = await client.GetAllPaginatedAsync<JsonElement>(endpoint, "values", requestedPageSize);
+
+        // Assert
+        results.Should().HaveCount(total);
+        results.Select(r => r.GetProperty("key").GetString()).Should().ContainInOrder(
+            Enumerable.Range(1, total).Select(i => $"TEST-{i}"));
+    }
+
+    [Fact]
+    public async Task GetAllPaginatedAsync_IsLastTrue_StopsWithoutRequestingNextPage()
+    {
+        // Arrange
+        var endpoint = "/rest/api/3/search";
+        const int pageSize = 2;
+
+        // Page 1: more pages follow
+        this._wireMock.Given(Request.Create()
+                .WithPath("/rest/api/3/search*")
+                .WithParam("startAt", "0")
+                .WithParam("maxResults", pageSize.ToString())
+                .UsingGet())
+            .RespondWith(Response.Create()
+                .WithStatusCode(200)
+                .WithHeader("Content-Type", "application/json")
+                .WithBody(JsonSerializer.Serialize(new
+                {
+                    values = new[] { new { id = "1", key = "TEST-1" }, new { id = "2", key = "TEST-2" } },
+                    isLast = false
+                })));
+
+        // Page 2: last page, flagged by the server
+        this._wireMock.Given(Request.Create()
+                .WithPath("/rest/api/3/search*")
+                .WithParam("startAt", "2")
+                .WithParam("maxResults", pageSize.ToString())
+                .UsingGet())
+            .RespondWith(Response.Create()
+                .WithStatusCode(200)
+                .WithHeader("Content-Type", "application/json")
+                .WithBody(JsonSerializer.Serialize(new
+                {
+                    values = new[] { new { id = "3", key = "TEST-3" } },
+                    isLast = true
+                })));
+
+        // Would be page 3: must never be requested because page 2 said isLast=true
+        this._wireMock.Given(Request.Create()
+                .WithPath("/rest/api/3/search*")
+                .WithParam("startAt", "3")
+                .WithParam("maxResults", pageSize.ToString())
+                .UsingGet())
+            .RespondWith(Response.Create()
+                .WithStatusCode(200)
+                .WithHeader("Content-Type", "application/json")
+                .WithBody(JsonSerializer.Serialize(new
+                {
+                    values = new[] { new { id = "4", key = "TEST-4" } },
+                    isLast = true
+                })));
+
+        var client = this.CreateClient();
+
+        // Act
+        var results = await client.GetAllPaginatedAsync<JsonElement>(endpoint, "values", pageSize);
+
+        // Assert
+        results.Should().HaveCount(3);
+        results.Select(r => r.GetProperty("key").GetString()).Should().ContainInOrder(
+            "TEST-1", "TEST-2", "TEST-3");
+        var requestedUrls = this._wireMock.LogEntries
+            .Select(e => e.RequestMessage?.Url ?? string.Empty)
+            .ToList();
+        requestedUrls.Should().NotContain(url => url.Contains("startAt=3"));
+    }
+
+    [Fact]
     public async Task GetAsync_RetriesOn429WithRetryAfter()
     {
         // Arrange

@@ -54,7 +54,7 @@ public class JiraClient
         var url = this.BuildUrl(endpoint);
         this._logger.LogDebug("GET {Url}", url);
 
-        var response = await this._httpClient.GetAsync(url, cancellationToken);
+        using var response = await this._httpClient.GetAsync(url, cancellationToken);
         response.EnsureSuccessStatusCode();
 
         return await response.Content.ReadFromJsonAsync<T>(_jsonOptions, cancellationToken);
@@ -74,7 +74,7 @@ public class JiraClient
         var url = this.BuildUrl(endpoint);
         this._logger.LogDebug("POST {Url}", url);
 
-        var response = await this._httpClient.PostAsJsonAsync(url, body, _jsonOptions, cancellationToken);
+        using var response = await this._httpClient.PostAsJsonAsync(url, body, _jsonOptions, cancellationToken);
         response.EnsureSuccessStatusCode();
 
         return await response.Content.ReadFromJsonAsync<TResponse>(_jsonOptions, cancellationToken);
@@ -103,7 +103,7 @@ public class JiraClient
 
             this._logger.LogDebug("GET paginated {Url} (startAt={StartAt})", url, startAt);
 
-            var response = await this._httpClient.GetAsync(url, cancellationToken);
+            using var response = await this._httpClient.GetAsync(url, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             using var doc = await JsonDocument.ParseAsync(
@@ -115,9 +115,10 @@ public class JiraClient
             {
                 var items = values.Deserialize<List<T>>(_jsonOptions) ?? [];
                 allResults.AddRange(items);
-
-                hasMore = items.Count >= pageSize;
                 startAt += items.Count;
+
+                // The server may cap maxResults below pageSize, so the page size is not a stop signal.
+                hasMore = items.Count > 0 && HasMorePages(root, startAt);
             }
             else
             {
@@ -138,7 +139,7 @@ public class JiraClient
     {
         try
         {
-            var response = await this._httpClient.GetAsync(
+            using var response = await this._httpClient.GetAsync(
                 this.BuildUrl("/rest/api/3/serverInfo"), cancellationToken);
             return response.IsSuccessStatusCode;
         }
@@ -147,6 +148,25 @@ public class JiraClient
             this._logger.LogError(ex, "Jira connection test failed");
             return false;
         }
+    }
+
+    /// <summary>
+    /// Decides whether another page follows, preferring the server's <c>isLast</c> flag, then <c>total</c>.
+    /// Falls back to "not done" when neither is present; the caller stops on an empty page.
+    /// </summary>
+    private static bool HasMorePages(JsonElement root, int nextStartAt)
+    {
+        if (root.TryGetProperty("isLast", out var isLast) && isLast.ValueKind == JsonValueKind.True)
+        {
+            return false;
+        }
+
+        if (root.TryGetProperty("total", out var total) && total.ValueKind == JsonValueKind.Number && total.TryGetInt32(out var totalCount))
+        {
+            return nextStartAt < totalCount;
+        }
+
+        return true;
     }
 
     private string BuildUrl(string endpoint)
