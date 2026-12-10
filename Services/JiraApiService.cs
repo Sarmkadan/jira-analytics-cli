@@ -189,31 +189,77 @@ public class JiraApiService : IJiraApiService
         // Fix: Add input validation for projectKey
         ArgumentNullException.ThrowIfNullOrWhiteSpace(projectKey, nameof(projectKey));
         var jql = $"project = {projectKey} {OrderByCreatedDescending}";
-        var issues = new List<JiraIssue>();
-        return await this.GetAndParseAsync(
-            $"{ApiV3Base}{SearchRoute}?{JqlParam}={Uri.EscapeDataString(jql)}&{MaxResultsParam}={DefaultMaxResults}",
-            root =>
+        var allIssues = new List<JiraIssue>();
+        int startAt = 0;
+        const int pageSize = 100;
+        bool hasMoreResults = true;
+
+        while (hasMoreResults)
+        {
+            List<JiraIssue>? pageIssues = null;
+            int total = 0;
+
+            try
             {
+                var url = $"{ApiV3Base}{SearchRoute}?{JqlParam}={Uri.EscapeDataString(jql)}&{MaxResultsParam}={pageSize}&{StartAtParam}={startAt}";
+                var response = await this._httpClient.GetAsync(url, cancellationToken);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    this._logger.LogWarning("Failed to fetch project issues: {StatusCode}", response.StatusCode);
+                    return allIssues;
+                }
+
+                var json = await response.Content.ReadAsStringAsync(cancellationToken);
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+
+                total = GetInt(root, "total");
+
                 if (root.TryGetProperty(IssuesField, out var issueArray) && issueArray.ValueKind == JsonValueKind.Array)
                 {
+                    pageIssues = new List<JiraIssue>();
                     foreach (var issueData in issueArray.EnumerateArray())
                     {
                         var issue = this.ParseIssueData(issueData, 0);
                         if (issue != null)
                         {
-                            issues.Add(issue);
+                            pageIssues.Add(issue);
                         }
                     }
                 }
+                else
+                {
+                    pageIssues = new List<JiraIssue>();
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                this._logger.LogError(ex, "Error fetching project issues");
+                return allIssues;
+            }
 
-                this._logger.LogInformation("Fetched {IssueCount} issues for project {ProjectKey}", issues.Count, projectKey);
-                return issues;
-            },
-            $"issues for project {projectKey}",
-            () => this._logger.LogInformation("Fetching issues for project {ProjectKey}", projectKey),
-            logFailure: null,
-            ex => this._logger.LogError(ex, "Error fetching project issues"),
-            cancellationToken) ?? issues;
+            if (pageIssues == null || pageIssues.Count == 0)
+            {
+                hasMoreResults = false;
+                break;
+            }
+
+            allIssues.AddRange(pageIssues);
+
+            // Stop if we got fewer results than requested (last page)
+            if (pageIssues.Count < pageSize)
+            {
+                hasMoreResults = false;
+            }
+            else
+            {
+                startAt += pageIssues.Count;
+            }
+        }
+
+        this._logger.LogInformation("Fetched {IssueCount} issues for project {ProjectKey}", allIssues.Count, projectKey);
+        return allIssues;
     }
 
     public async Task<List<Developer>> GetProjectTeamAsync(string projectKey, CancellationToken cancellationToken = default)

@@ -427,6 +427,129 @@ public class JiraApiServiceTests
         await sut.Invoking(s => s.GetSprintAsync(-1))
             .Should().ThrowAsync<ArgumentOutOfRangeException>();
     }
+
+    // -------------------------------------------------------------------------
+    // Pagination tests for GetProjectIssuesAsync
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetProjectIssuesAsync_Paginates_Through_All_Pages()
+    {
+        // 250 issues over 3 pages: 100 + 100 + 50
+        var callCount = 0;
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            callCount++;
+            var startAt = GetQueryParam(req.RequestUri!, "startAt");
+            var page = startAt / 100;
+            var issues = new List<object>();
+            var count = page == 2 ? 50 : 100;
+            for (int i = 0; i < count; i++)
+            {
+                var issueNum = page * 100 + i + 1;
+                issues.Add(new
+                {
+                    id = issueNum.ToString(),
+                    key = $"PROJ-{issueNum}",
+                    fields = new
+                    {
+                        summary = $"Issue {issueNum}",
+                        status = new { name = "Done" },
+                        issuetype = new { name = "Story" },
+                        priority = new { name = "Medium" },
+                        created = "2024-01-01T00:00:00.000Z",
+                        updated = "2024-01-02T00:00:00.000Z"
+                    }
+                });
+            }
+            var json = JsonSerializer.Serialize(new { total = 250, startAt, maxResults = 100, issues });
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        });
+
+        var sut = CreateService(handler);
+        var result = await sut.GetProjectIssuesAsync("PROJ");
+
+        result.Should().HaveCount(250);
+        callCount.Should().Be(3);
+        result[0].Key.Should().Be("PROJ-1");
+        result[249].Key.Should().Be("PROJ-250");
+    }
+
+    [Fact]
+    public async Task GetProjectIssuesAsync_Stops_On_Empty_Page()
+    {
+        // First page has 100 issues, second page is empty
+        var callCount = 0;
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            callCount++;
+            var startAt = GetQueryParam(req.RequestUri!, "startAt");
+            if (startAt == 0)
+            {
+                var issues = new List<object>();
+                for (int i = 1; i <= 100; i++)
+                {
+                    issues.Add(new
+                    {
+                        id = i.ToString(),
+                        key = $"PROJ-{i}",
+                        fields = new
+                        {
+                            summary = $"Issue {i}",
+                            status = new { name = "Done" },
+                            issuetype = new { name = "Story" },
+                            priority = new { name = "Medium" },
+                            created = "2024-01-01T00:00:00.000Z",
+                            updated = "2024-01-02T00:00:00.000Z"
+                        }
+                    });
+                }
+                var json = JsonSerializer.Serialize(new { total = 100, startAt = 0, maxResults = 100, issues });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            }
+            else
+            {
+                // Empty second page
+                var json = JsonSerializer.Serialize(new { total = 100, startAt = 100, maxResults = 100, issues = new List<object>() });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            }
+        });
+
+        var sut = CreateService(handler);
+        var result = await sut.GetProjectIssuesAsync("PROJ");
+
+        result.Should().HaveCount(100);
+        callCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetProjectIssuesAsync_Returns_Empty_On_Http_Failure()
+    {
+        var handler = new FakeHttpMessageHandler(HttpStatusCode.InternalServerError);
+        var sut = CreateService(handler);
+
+        var result = await sut.GetProjectIssuesAsync("PROJ");
+
+        result.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetProjectIssuesAsync_Returns_Empty_On_Malformed_Json()
+    {
+        var handler = new FakeHttpMessageHandler(HttpStatusCode.OK, "{ broken :");
+        var sut = CreateService(handler);
+
+        var result = await sut.GetProjectIssuesAsync("PROJ");
+
+        result.Should().BeEmpty();
+    }
+
+    private static int GetQueryParam(Uri uri, string paramName)
+    {
+        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        var value = query[paramName];
+        return int.TryParse(value, out var result) ? result : 0;
+    }
 }
 
 // =============================================================================
