@@ -116,4 +116,10 @@
     <Compile Include="Services\AnalyticsServiceVerboseLoggingTests.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\Models\CycleTimeResult.cs" />
+    <Compile Include="..\..\Services\CycleTimeAnalyzer.cs" />
+    <Compile Include="Services\CycleTimeAnalyzerTests.cs" />
+  </ItemGroup>
+
 </Project>

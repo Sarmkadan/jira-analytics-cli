@@ -103,14 +103,12 @@ public class CycleTimeAnalyzer
         var cutoff = DateTime.UtcNow.AddDays(-weeks * 7);
 
         return issues
-            .Where(i => i.ResolutionDate.HasValue && i.ResolutionDate.Value >= cutoff)
+            .Where(i => i.ResolutionDate.HasValue && i.ResolutionDate.Value.ToUniversalTime() >= cutoff)
             .GroupBy(i =>
             {
-                var resolved = i.ResolutionDate!.Value;
-                // ISO week grouping
-                int dayOfYear = resolved.DayOfYear;
-                int weekNumber = (dayOfYear - 1) / 7;
-                return new DateTime(resolved.Year, 1, 1).AddDays(weekNumber * 7);
+                // Bucket key is the Monday of the ISO week (UTC) containing the resolution date.
+                var resolved = i.ResolutionDate!.Value.ToUniversalTime();
+                return resolved.Date.AddDays(-((7 + (int)resolved.DayOfWeek - 1) % 7));
             })
             .OrderBy(g => g.Key)
             .Select(g => new TimeSeriesPoint(
