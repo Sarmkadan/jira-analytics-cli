@@ -70,6 +70,8 @@
     <Compile Include="..\..\Services\JiraClient.cs" />
     <!-- JiraClient tests -->
     <Compile Include="Services\JiraClientTests.cs" />
+    <!-- JiraApiService tests -->
+    <Compile Include="Services\JiraApiServiceTests.cs" />
     <!-- BurndownCalculator tests -->
     <Compile Include="Services\BurndownCalculatorTests.cs" />
     <Compile Include="..\..\Services\BurndownCalculator.cs" />

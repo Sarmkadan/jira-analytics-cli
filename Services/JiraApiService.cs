@@ -602,12 +602,16 @@ public class JiraApiService : IJiraApiService
 
     /// <summary>
     /// Streams issues from a JQL query in pages, yielding each issue as it's received.
-    /// This avoids accumulating all issues in memory and allows processing large result sets efficiently.
+    /// Paging advances by the number of issues actually returned, so servers that cap
+    /// page size below <paramref name="pageSize"/> do not cause skipped or dropped issues.
+    /// Stops when the server-reported total is reached or a page comes back empty.
     /// </summary>
     /// <param name="jql">The JQL query string.</param>
-    /// <param name="pageSize">Number of issues to fetch per page.</param>
+    /// <param name="pageSize">Requested number of issues per page; the server may return fewer.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Async stream of issues.</returns>
+    /// <returns>Async stream of issues. A failed page is logged and ends the stream without throwing.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="jql"/> is null or whitespace.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="pageSize"/> is zero or negative.</exception>
     public async IAsyncEnumerable<JiraIssue> StreamIssuesByJqlAsync(string jql, int pageSize = 100, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNullOrWhiteSpace(jql, nameof(jql));
@@ -616,16 +620,14 @@ public class JiraApiService : IJiraApiService
         this._logger.LogInformation("Streaming issues by JQL (pageSize={PageSize}): {Jql}", pageSize, jql);
 
         int startAt = 0;
-        bool hasMoreResults = true;
+        int yielded = 0;
 
-        while (hasMoreResults)
+        while (true)
         {
-            List<JiraIssue>? pageIssues = null;
-            
+            JiraSearchResult result;
             try
             {
-                var result = await this.SearchByJqlAsync(jql, pageSize, startAt, cancellationToken);
-                pageIssues = result.Issues;
+                result = await this.SearchByJqlAsync(jql, pageSize, startAt, cancellationToken);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
@@ -633,27 +635,26 @@ public class JiraApiService : IJiraApiService
                 yield break;
             }
 
-            if (pageIssues == null || pageIssues.Count == 0)
+            if (result.Issues.Count == 0)
             {
-                hasMoreResults = false;
                 break;
             }
 
-            foreach (var issue in pageIssues)
+            foreach (var issue in result.Issues)
             {
                 yield return issue;
             }
 
-            startAt += pageSize;
+            yielded += result.Issues.Count;
+            startAt += result.Issues.Count;
 
-            // Stop if we got fewer results than requested (last page)
-            if (pageIssues.Count < pageSize)
+            if (startAt >= result.Total)
             {
-                hasMoreResults = false;
+                break;
             }
         }
 
-        this._logger.LogInformation("Completed streaming {IssueCount} issues for JQL query", startAt);
+        this._logger.LogInformation("Completed streaming {IssueCount} issues for JQL query", yielded);
     }
 
     public async IAsyncEnumerable<JiraIssue> StreamProjectIssuesAsync(string projectKey, int pageSize = 100, [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -663,42 +664,10 @@ public class JiraApiService : IJiraApiService
 
         this._logger.LogInformation("Streaming issues for project {ProjectKey} (pageSize={PageSize})", projectKey, pageSize);
 
-        int startAt = 0;
-        bool hasMoreResults = true;
-
-        while (hasMoreResults)
+        var jql = $"project = {projectKey} {OrderByCreatedDescending}";
+        await foreach (var issue in this.StreamIssuesByJqlAsync(jql, pageSize, cancellationToken))
         {
-            List<JiraIssue>? pageIssues = null;
-
-            try
-            {
-                var result = await this.SearchByJqlAsync($"project = {projectKey} {OrderByCreatedDescending}", pageSize, startAt, cancellationToken);
-                pageIssues = result.Issues;
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                this._logger.LogError(ex, "Error fetching page of issues for project {ProjectKey}", projectKey);
-                yield break;
-            }
-
-            if (pageIssues == null || pageIssues.Count == 0)
-            {
-                hasMoreResults = false;
-                break;
-            }
-
-            foreach (var issue in pageIssues)
-            {
-                yield return issue;
-            }
-
-            startAt += pageSize;
-
-            // Stop if we got fewer results than requested (last page)
-            if (pageIssues.Count < pageSize)
-            {
-                hasMoreResults = false;
-            }
+            yield return issue;
         }
 
         this._logger.LogInformation("Completed streaming issues for project {ProjectKey}", projectKey);
@@ -711,42 +680,10 @@ public class JiraApiService : IJiraApiService
 
         this._logger.LogInformation("Streaming issues for sprint {SprintId} (pageSize={PageSize})", sprintId, pageSize);
 
-        int startAt = 0;
-        bool hasMoreResults = true;
-
-        while (hasMoreResults)
+        var jql = $"sprint = {sprintId} {OrderByCreatedDescending}";
+        await foreach (var issue in this.StreamIssuesByJqlAsync(jql, pageSize, cancellationToken))
         {
-            List<JiraIssue>? pageIssues = null;
-
-            try
-            {
-                var result = await this.SearchByJqlAsync($"sprint = {sprintId} {OrderByCreatedDescending}", pageSize, startAt, cancellationToken);
-                pageIssues = result.Issues;
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                this._logger.LogError(ex, "Error fetching page of issues for sprint {SprintId}", sprintId);
-                yield break;
-            }
-
-            if (pageIssues == null || pageIssues.Count == 0)
-            {
-                hasMoreResults = false;
-                break;
-            }
-
-            foreach (var issue in pageIssues)
-            {
-                yield return issue;
-            }
-
-            startAt += pageSize;
-
-            // Stop if we got fewer results than requested (last page)
-            if (pageIssues.Count < pageSize)
-            {
-                hasMoreResults = false;
-            }
+            yield return issue;
         }
 
         this._logger.LogInformation("Completed streaming issues for sprint {SprintId}", sprintId);

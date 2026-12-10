@@ -5,6 +5,7 @@
 
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using JiraAnalyticsCli.Configuration;
 using JiraAnalyticsCli.Services;
@@ -544,6 +545,82 @@ public class JiraApiServiceTests
         result.Should().BeEmpty();
     }
 
+    // -------------------------------------------------------------------------
+    // Streaming tests against a server that caps page size below the request
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task StreamIssuesByJqlAsync_Yields_All_Issues_When_Server_Caps_Pages()
+    {
+        const int total = 120;
+        const int serverCap = 50;
+        var requestedStarts = new List<int>();
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            var startAt = GetQueryParam(req.RequestUri!, "startAt");
+            requestedStarts.Add(startAt);
+            return BuildSearchPage(total, startAt, Math.Min(serverCap, total - startAt));
+        });
+
+        var sut = CreateService(handler);
+        var keys = new List<string>();
+        await foreach (var issue in sut.StreamIssuesByJqlAsync("project = PROJ", pageSize: 100))
+        {
+            keys.Add(issue.Key);
+        }
+
+        keys.Should().HaveCount(total);
+        keys.Should().OnlyHaveUniqueItems();
+        keys.Should().Equal(Enumerable.Range(1, total).Select(n => $"PROJ-{n}"));
+        requestedStarts.Should().Equal(0, 50, 100);
+    }
+
+    [Fact]
+    public async Task StreamProjectIssuesAsync_Yields_All_Issues_When_Server_Caps_Pages()
+    {
+        const int total = 120;
+        const int serverCap = 50;
+        var jqls = new List<string>();
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            var startAt = GetQueryParam(req.RequestUri!, "startAt");
+            jqls.Add(System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query)["jql"] ?? string.Empty);
+            return BuildSearchPage(total, startAt, Math.Min(serverCap, total - startAt));
+        });
+
+        var sut = CreateService(handler);
+        var count = 0;
+        await foreach (var _ in sut.StreamProjectIssuesAsync("PROJ", pageSize: 100))
+        {
+            count++;
+        }
+
+        count.Should().Be(total);
+        jqls.Should().HaveCount(3);
+        jqls.Should().OnlyContain(jql => jql.StartsWith("project = PROJ", StringComparison.Ordinal));
+    }
+
+    /// <summary>Builds a JSON search response page with issues numbered startAt+1 .. startAt+count.</summary>
+    private static HttpResponseMessage BuildSearchPage(int total, int startAt, int count)
+    {
+        var issues = Enumerable.Range(startAt + 1, count).Select(n => new
+        {
+            id = n.ToString(),
+            key = $"PROJ-{n}",
+            fields = new
+            {
+                summary = $"Issue {n}",
+                status = new { name = "Done" },
+                issuetype = new { name = "Story" },
+                priority = new { name = "Medium" },
+                created = "2024-01-01T00:00:00.000Z",
+                updated = "2024-01-02T00:00:00.000Z"
+            }
+        });
+        var json = JsonSerializer.Serialize(new { total, startAt, maxResults = count, issues });
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+    }
+
     private static int GetQueryParam(Uri uri, string paramName)
     {
         var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
@@ -564,16 +641,16 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
 
     public FakeHttpMessageHandler(HttpStatusCode statusCode, string body = "")
     {
-        _statusCode = statusCode;
-        _body = body;
+        this._statusCode = statusCode;
+        this._body = body;
     }
 
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var response = new HttpResponseMessage(_statusCode)
+        var response = new HttpResponseMessage(this._statusCode)
         {
-            Content = new StringContent(_body, Encoding.UTF8, "application/json")
+            Content = new StringContent(this._body, Encoding.UTF8, "application/json")
         };
         return Task.FromResult(response);
     }
@@ -593,9 +670,9 @@ internal sealed class CapturingHttpMessageHandler : HttpMessageHandler
     private readonly Func<HttpRequestMessage, HttpResponseMessage> _responseFactory;
 
     public CapturingHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
-        => _responseFactory = responseFactory;
+        => this._responseFactory = responseFactory;
 
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
-        => Task.FromResult(_responseFactory(request));
+        => Task.FromResult(this._responseFactory(request));
 }
