@@ -79,6 +79,8 @@
     <Compile Include="Services\BurndownCalculatorTests.cs" />
     <Compile Include="..\..\Services\BurndownCalculator.cs" />
     <Compile Include="..\..\Services\ISnapshotStore.cs" />
+    <Compile Include="..\..\Services\SnapshotStore.cs" />
+    <Compile Include="Services\SnapshotStoreTests.cs" />
     <!-- Jira settings validation -->
     <Compile Include="..\..\Configuration\JiraOptions.cs" />
     <Compile Include="..\..\Configuration\JiraSettingLocations.cs" />
