@@ -117,6 +117,7 @@
     <Compile Include="Services\JiraRequestLoggingHandlerTests.cs" />
     <Compile Include="Models\DebuggerDisplayTests.cs" />
     <Compile Include="CapturingLogger.cs" />
+    <Compile Include="Caching\InMemoryCacheTests.cs" />
     <Compile Include="Services\AnalyticsServiceVerboseLoggingTests.cs" />
   </ItemGroup>
 
