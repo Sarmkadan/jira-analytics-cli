@@ -3,6 +3,7 @@
 // CTO & Software Architect
 // =============================================================================
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -752,6 +753,230 @@ public class JiraApiServiceTests
         result.Should().BeEmpty();
         requested.Should().Contain("/rest/api/3/projects/A%2FB%3Fx/sprints");
     }
+
+    // -------------------------------------------------------------------------
+    // SearchByJqlAsync request building and argument validation
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task SearchByJqlAsync_Escapes_Jql_And_Sends_MaxResults_And_StartAt()
+    {
+        const string jql = "project = \"PROJ\" AND summary ~ \"Café 日本\" AND labels != \"a b\"";
+        Uri? requested = null;
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            requested = req.RequestUri;
+            return BuildJsonResponse(new { total = 0, startAt = 10, maxResults = 25, issues = Array.Empty<object>() });
+        });
+        var sut = CreateService(handler);
+
+        await sut.SearchByJqlAsync(jql, maxResults: 25, startAt: 10);
+
+        requested.Should().NotBeNull();
+        requested!.Query.Should().Contain($"jql={Uri.EscapeDataString(jql)}&maxResults=25&startAt=10");
+        System.Web.HttpUtility.ParseQueryString(requested.Query)["jql"].Should().Be(jql);
+    }
+
+    [Fact]
+    public async Task SearchByJqlAsync_Sends_Default_MaxResults_And_StartAt_When_Omitted()
+    {
+        Uri? requested = null;
+        var handler = new CapturingHttpMessageHandler(req =>
+        {
+            requested = req.RequestUri;
+            return BuildJsonResponse(new { total = 0, startAt = 0, maxResults = 50, issues = Array.Empty<object>() });
+        });
+        var sut = CreateService(handler);
+
+        await sut.SearchByJqlAsync("project = PROJ");
+
+        requested.Should().NotBeNull();
+        requested!.Query.Should().Contain("maxResults=50&startAt=0");
+    }
+
+    [Theory]
+    [InlineData(0, 0, "maxResults")]
+    [InlineData(-1, 0, "maxResults")]
+    [InlineData(50, -1, "startAt")]
+    public async Task SearchByJqlAsync_Throws_On_Invalid_Paging_Arguments_Without_Sending_Request(int maxResults, int startAt, string paramName)
+    {
+        var requestCount = 0;
+        var handler = new CapturingHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            return BuildJsonResponse(new { total = 0, startAt = 0, maxResults = 0, issues = Array.Empty<object>() });
+        });
+        var sut = CreateService(handler);
+
+        Func<Task> act = () => sut.SearchByJqlAsync("project = PROJ", maxResults, startAt);
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>().WithParameterName(paramName);
+        requestCount.Should().Be(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // GetProjectTeamAsync aggregation
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetProjectTeamAsync_Groups_By_Assignee_Ordinally_And_Skips_Unassigned_And_Whitespace()
+    {
+        var handler = new CapturingHttpMessageHandler(_ => BuildJsonResponse(new
+        {
+            total = 6,
+            startAt = 0,
+            maxResults = 6,
+            issues = new object[]
+            {
+                IssueJson("PROJ-1", assignee: "bob"),
+                IssueJson("PROJ-2", assignee: "Alice"),
+                IssueJson("PROJ-3", assignee: "alice"),
+                IssueJson("PROJ-4", assignee: "bob"),
+                IssueJson("PROJ-5"),
+                IssueJson("PROJ-6", assignee: "   ")
+            }
+        }));
+        var sut = CreateService(handler);
+
+        var team = await sut.GetProjectTeamAsync("PROJ");
+
+        team.Select(d => d.DisplayName).Should().Equal("Alice", "alice", "bob");
+        team.Select(d => d.Key).Should().Equal("Alice", "alice", "bob");
+        team.Single(d => d.Key == "bob").AssignedIssues.Select(i => i.Key).Should().Equal("PROJ-1", "PROJ-4");
+        team.Single(d => d.Key == "Alice").AssignedIssues.Select(i => i.Key).Should().Equal("PROJ-2");
+        team.Single(d => d.Key == "alice").AssignedIssues.Select(i => i.Key).Should().Equal("PROJ-3");
+    }
+
+    [Fact]
+    public async Task GetProjectTeamAsync_Orders_Developers_By_DisplayName_Ordinally()
+    {
+        var handler = new CapturingHttpMessageHandler(_ => BuildJsonResponse(new
+        {
+            total = 4,
+            startAt = 0,
+            maxResults = 4,
+            issues = new object[]
+            {
+                IssueJson("PROJ-1", assignee: "bob"),
+                IssueJson("PROJ-2", assignee: "Zoe"),
+                IssueJson("PROJ-3", assignee: "Alice"),
+                IssueJson("PROJ-4", assignee: "alice")
+            }
+        }));
+        var sut = CreateService(handler);
+
+        var team = await sut.GetProjectTeamAsync("PROJ");
+
+        team.Select(d => d.DisplayName).Should().Equal("Alice", "Zoe", "alice", "bob");
+    }
+
+    // -------------------------------------------------------------------------
+    // Story point parsing (culture-independent)
+    // -------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("3.5", 4)]
+    [InlineData("2.5", 3)]
+    [InlineData("0.4", 0)]
+    public async Task SearchByJqlAsync_Parses_Decimal_StoryPoints_Under_German_Culture(string storyPoints, int expected)
+    {
+        var previousCulture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        try
+        {
+            var handler = new CapturingHttpMessageHandler(_ => BuildJsonResponse(new
+            {
+                total = 1,
+                startAt = 0,
+                maxResults = 1,
+                issues = new object[] { IssueJson("PROJ-1", storyPoints: storyPoints) }
+            }));
+            var sut = CreateService(handler);
+
+            var result = await sut.SearchByJqlAsync("project = PROJ");
+
+            result.Issues.Should().ContainSingle().Which.StoryPoints.Should().Be(expected);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Cancellation must propagate, not be swallowed by the catch filters
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetProjectAsync_Propagates_OperationCanceledException_When_Token_Is_Cancelled()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var sut = CreateService(new CancellationAwareHttpMessageHandler());
+
+        Func<Task> act = () => sut.GetProjectAsync("PROJ", cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task SearchByJqlAsync_Propagates_OperationCanceledException_When_Token_Is_Cancelled()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var sut = CreateService(new CancellationAwareHttpMessageHandler());
+
+        Func<Task> act = () => sut.SearchByJqlAsync("project = PROJ", cancellationToken: cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task GetProjectTeamAsync_Propagates_OperationCanceledException_When_Token_Is_Cancelled()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var sut = CreateService(new CancellationAwareHttpMessageHandler());
+
+        Func<Task> act = () => sut.GetProjectTeamAsync("PROJ", cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    /// <summary>Builds a 200 OK response with the given object serialized as JSON.</summary>
+    private static HttpResponseMessage BuildJsonResponse(object body)
+    {
+        var json = JsonSerializer.Serialize(body);
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+    }
+
+    /// <summary>
+    /// Builds a minimal issue payload. A null <paramref name="assignee"/> omits the assignee field entirely.
+    /// </summary>
+    private static object IssueJson(string key, string? assignee = null, string? storyPoints = null)
+    {
+        var fields = new Dictionary<string, object?>
+        {
+            ["summary"] = $"Issue {key}",
+            ["status"] = new { name = "Done" },
+            ["issuetype"] = new { name = "Story" },
+            ["priority"] = new { name = "Medium" },
+            ["created"] = "2024-01-01T00:00:00.000Z",
+            ["updated"] = "2024-01-02T00:00:00.000Z"
+        };
+
+        if (assignee != null)
+        {
+            fields["assignee"] = new { displayName = assignee };
+        }
+
+        if (storyPoints != null)
+        {
+            fields["customfield_10016"] = storyPoints;
+        }
+
+        return new { id = key, key, fields };
+    }
 }
 
 // =============================================================================
@@ -800,4 +1025,18 @@ internal sealed class CapturingHttpMessageHandler : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
         => Task.FromResult(this._responseFactory(request));
+}
+
+/// <summary>Honours the request's cancellation token by throwing before any response is produced.</summary>
+internal sealed class CancellationAwareHttpMessageHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        });
+    }
 }
