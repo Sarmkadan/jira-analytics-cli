@@ -18,7 +18,7 @@
     <!-- Transitive via WireMock.Net; 2.3.0 is affected by GHSA-6527-9fp8-r4x6 (CVE-2026-118750), fixed in 2.3.14 -->
     <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" />
     <PackageReference Include="xunit" Version="2.9.0" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
